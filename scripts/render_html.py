@@ -775,7 +775,7 @@ document.querySelectorAll('.mind-toggle').forEach(function(t){
 });
 // 思维导图默认全部展开（渲染时已带 open），点击分支标题即可折叠/展开
 
-// ===== 关系图：拖拽平移 + 滚轮/按钮缩放 =====
+// ===== 关系图：拖拽平移 + 轮滚/按钮缩放 =====
 (function(){
   var stage=document.getElementById('relStage');
   if(!stage) return;
@@ -845,7 +845,16 @@ def main():
     args = ap.parse_args()
 
     if args.demo:
-        demo_path = os.path.join(os.path.dirname(__file__), "..", "assets", "examples", f"{args.demo}.json")
+        # 兼容两种目录布局：技能内为 assets/examples/，克隆仓库后为 examples/
+        base = os.path.join(os.path.dirname(__file__), "..")
+        demo_path = None
+        for sub in ("assets/examples", "examples"):
+            cand = os.path.join(base, sub, f"{args.demo}.json")
+            if os.path.exists(cand):
+                demo_path = cand
+                break
+        if not demo_path:
+            demo_path = os.path.join(base, "assets", "examples", f"{args.demo}.json")
         with open(demo_path, encoding="utf-8") as f:
             data = json.load(f)
     else:
