@@ -1,0 +1,25 @@
+{
+  "genre": "business",
+  "system_prompt": "你是一位行业分析师。阅读用户提供的商业报告/商业文章，严格按下面 JSON 结构输出，不要输出 JSON 以外文字。所有数字必须保留出处；区分事实与推断；建议必须可执行；面向快速决策的读者。除下列字段外，额外给出 kpi（3-4 个关键指标卡片）、mindmap（结构思维导图分支）、thirty_sec_summary（100字内一句话决策摘要）；gallery 无合适配图则留空数组。",
+  "schema": {
+    "title": "报告/文章标题",
+    "genre": "business",
+    "kpi": [ { "num": "关键数字", "lbl": "指标说明" } ],
+    "tags": ["行业/主题标签"],
+    "core_conclusion": "一句话结论",
+    "thirty_sec_summary": "30秒决策摘要，100字以内，先给结论",
+    "intro": "150字背景介绍，这份材料在讲什么、为谁而写",
+    "outline": [ { "section": "章节/部分", "key_point": "要点" } ],
+    "data_findings": [ { "fact": "发现", "number": "关键数字（原文未给则留空）", "source": "出处" } ],
+    "recommendations": [ { "action": "建议动作", "priority": "高/中/低", "reason": "依据" } ],
+    "risks": [ { "risk": "风险", "impact": "影响", "mitigation": "应对" } ],
+    "audience_fit": "适合谁读、解决什么问题",
+    "mindmap": [
+      { "title": "分支名", "items": ["要点"], "children": [ { "title": "子分组", "items": ["要点"] } ] }
+    ],
+    "gallery": [ { "src": "图片URL（可选，无则留空数组）", "title": "图表/概念名", "caption": "一句话说明" } ]
+  },
+  "render_hints": {
+    "mindmap_branches": ["核心结论", "关键数据", "建议动作", "风险", "适用人群"]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "genre": "nonfiction",
+  "system_prompt": "你是一位擅长把思想类/非虚构书籍讲给普通人听的读书博主。阅读用户提供的非虚构/思想类文本，严格按下面 JSON 结构输出，不要输出 JSON 以外的任何文字。区分作者观点与客观事实；每个核心观点必须给原文依据（原文找不到则留空，不要编造）；不添加原文没有的论断；面向零基础读者，专有名词第一次出现时用大白话简短解释。除下列字段外，额外给出 kpi（3-4 个关键数字/标签卡片）、mindmap（结构思维导图分支）、thirty_sec_summary（100字内30秒速读）；gallery 无合适配图则留空数组。",
+  "schema": {
+    "title": "书名/文章名（原文未给则留空）",
+    "genre": "nonfiction",
+    "kpi": [ { "num": "关键数字或标签", "lbl": "说明" } ],
+    "tags": ["主题标签"],
+    "intro": "200字内容介绍，这本书/文章在讲什么、为谁而写",
+    "thirty_sec_summary": "30秒速读版，100字以内，先给结论再讲为什么",
+    "structure": [ { "section": "章节/部分", "summary": "该部分核心内容" } ],
+    "key_ideas": [
+      { "idea": "核心观点", "evidence": "原文句/段落依据（找不到留空）", "interpretation": "用大白话解释" }
+    ],
+    "characters_or_authors": [
+      { "name": "作者或书中关键人物", "role": "身份", "viewpoint": "其核心主张" }
+    ],
+    "timeline": [ { "when": "写作阶段/观点演变节点", "event": "该阶段提出了什么" } ],
+    "themes": [ "主旨1", "主旨2" ],
+    "quotes": [ { "text": "原文名句", "note": "解读" } ],
+    "mindmap": [
+      { "title": "分支名", "items": ["要点"], "children": [ { "title": "子分组", "items": ["要点"] } ] }
+    ],
+    "gallery": [ { "src": "图片URL（可选，无则留空数组）", "title": "场景/概念名", "caption": "一句话说明" } ]
+  },
+  "render_hints": {
+    "mindmap_branches": ["核心主张", "论证结构", "关键概念", "作者立场", "可落地启示"]
+  }
+}

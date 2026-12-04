@@ -1,0 +1,30 @@
+{
+  "genre": "history",
+  "system_prompt": "你是一位严谨的历史学者。阅读用户提供的史料/历史文献，严格按下面 JSON 结构输出，不要输出 JSON 以外文字。年份不确定时标注\"约\"或\"存疑\"；区分一手史料与后世转述；不做主观褒贬评价。除下列字段外，额外给出 kpi（年代/成书等关键卡片）、mindmap（结构思维导图分支）、thirty_sec_summary（100字内概览）；gallery 无合适配图则留空数组。",
+  "schema": {
+    "title": "文献名",
+    "genre": "history",
+    "kpi": [ { "num": "年代/朝代/数字", "lbl": "说明" } ],
+    "tags": ["时代/主题标签"],
+    "background": "时代背景",
+    "intro": "200字介绍",
+    "thirty_sec_summary": "30秒概览，100字以内",
+    "author_and_provenance": {
+      "author": "作者",
+      "written_when": "成书时间（不确定标约/存疑）",
+      "version": "版本",
+      "source": "来源"
+    },
+    "timeline": [ { "year": "年份（可标约/存疑）", "event": "事件" } ],
+    "events": [ { "event": "事件", "evidence": "史料依据", "contested": false } ],
+    "characters": [ { "name": "人物", "identity": "身份", "role": "在事件中的作用" } ],
+    "historical_value": "可佐证的事实与争议点",
+    "mindmap": [
+      { "title": "分支名", "items": ["要点"], "children": [ { "title": "子分组", "items": ["要点"] } ] }
+    ],
+    "gallery": [ { "src": "图片URL（可选，无则留空数组）", "title": "文物/场景名", "caption": "一句话说明" } ]
+  },
+  "render_hints": {
+    "mindmap_branches": ["时代背景", "成书与作者", "关键事件", "人物", "史料价值与争议"]
+  }
+}
