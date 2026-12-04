@@ -75,6 +75,7 @@ def section_card(emoji, title, inner, no=None):
             f"{inner}</div>")
 
 
+
 def _as_list(v):
     """确保返回 list；None/非列表一律转成空列表。"""
     if v is None:
@@ -132,28 +133,34 @@ def _clean_data(data):
 # ---------- 关系图自动分层布局 ----------
 # 关系类型 -> 线型 class
 REL_CLASS = {
-    "爱情": "love", "真爱": "love", "恋人": "love",
-    "婚姻": "marry", "夫妻": "marry",
+    "爱情": "rel-line love", "真爱": "rel-line love", "恋人": "rel-line love",
+    "婚姻": "rel-marry", "夫妻": "rel-marry",
     "亲属": "rel-line", "祖孙": "rel-line", "母子": "rel-line",
     "父女": "rel-line", "姨甥": "rel-line", "表亲": "rel-line",
     "主仆": "rel-line", "庇护": "rel-line", "敌对": "rel-line",
 }
 
+REL_COLOR = {"爱情": "#c0504d", "婚姻": "#6b7d99", "敌对": "#8c6a3f"}
+
+
 def layout_relations(characters, core_name=None):
     """
-    把人物按关系分层，返回 (nodes[{name,sub,x,y,core}], edges[{a,b,cls,label}])。
-    简化分层：core 居中；其直接亲属/配偶/恋人围绕一圈；其余放外圈。
-    坐标基于 viewBox 960x520。
+    按关系分层排布人物，返回 (nodes[{name,x,y,core,r}], edges[{a,b,cls,type,note}], (w,h), rings)。
+    设计要点：
+      - 每层半径按人数动态计算，保证相邻节点弦长足够，13 人也挤不塌；
+      - 同层节点按“与上层连线的平均角度”排序后再均分角度，减少连线交叉；
+      - 画布按内容外接框自适应，另返回每层半径供渲染淡淡的参考环，帮助看出亲疏层次。
     """
+    import math
     characters = [c for c in characters if isinstance(c, dict) and c.get("name")]
     if not characters:
-        return [], []
+        return [], [], (900, 520), []
     by_name = {c["name"]: c for c in characters}
-    # 收集所有边
-    edges = []
-    seen = set()
+
+    # 收集无向边（同一对人物只画一次）
+    edges, seen = [], set()
     for c in characters:
-        for r in c.get("relations", []):
+        for r in c.get("relations", []) or []:
             a, b = c["name"], r.get("to")
             if not b or b not in by_name:
                 continue
@@ -161,108 +168,207 @@ def layout_relations(characters, core_name=None):
             if key in seen:
                 continue
             seen.add(key)
-            edges.append({"a": a, "b": b, "cls": REL_CLASS.get(r.get("type", ""), "rel-line"),
-                          "label": r.get("note", "")})
+            et = (r.get("type") or "").strip()
+            edges.append({"a": a, "b": b,
+                          "cls": REL_CLASS.get(et, "rel-line"),
+                          "type": et, "note": (r.get("note") or "").strip()})
 
-    # 选核心：用户指定，否则找 relations 最多者
+    # 选核心：优先用 core_name，否则取关系最多的人物
     if not core_name or core_name not in by_name:
-        core_name = max(characters, key=lambda c: len(c.get("relations", [])))["name"]
+        core_name = max(characters, key=lambda c: len(c.get("relations", []) or []))["name"]
 
-    # 邻接
     adj = {c["name"]: set() for c in characters}
     for e in edges:
         adj[e["a"]].add(e["b"])
         adj[e["b"]].add(e["a"])
 
-    # BFS 分层（从核心可达的节点）
+    # BFS 分层
     layers = {core_name: 0}
     queue = [core_name]
     while queue:
-        n = queue.pop(0)
-        for nb in adj[n]:
+        cur = queue.pop(0)
+        for nb in sorted(adj[cur]):
             if nb not in layers:
-                layers[nb] = layers[n] + 1
+                layers[nb] = layers[cur] + 1
                 queue.append(nb)
-    # 到不了核心的孤立节点单独成组，放底部一行，避免绕顶/穿线
     isolated = [c["name"] for c in characters if c["name"] not in layers]
 
-    # 每层环形排布（可达节点）
-    W, H = 960, 520
-    cx, cy = W / 2, 230
-    ring_r = {0: 0, 1: 115, 2: 205}
     groups = {}
     for name, lv in layers.items():
         groups.setdefault(lv, []).append(name)
 
-    pos = {}
-    import math
-    for lv, names in groups.items():
-        r = ring_r.get(lv, 205)
-        n = len(names)
-        if n == 1:
-            if lv == 0:
-                pos[names[0]] = (cx, cy)
-            else:
-                pos[names[0]] = (cx, cy - r)
+    pos, angles, r_prev = {core_name: (0.0, 0.0)}, {core_name: -90.0}, 0.0
+    ring_r = {}
+    for lv in sorted(groups):
+        if lv == 0:
             continue
-        for i, name in enumerate(names):
-            ang = -math.pi / 2 + 2 * math.pi * i / n
-            pos[name] = (cx + r * math.cos(ang), cy + r * math.sin(ang) * 0.72)
+        names = groups[lv]
+        n = len(names)
+        # 期望角度：优先靠近上一层邻居的平均方向
+        want = []
+        for nm in names:
+            ps = [angles[nb] for nb in adj[nm] if nb in angles]
+            want.append((sum(ps) / len(ps) if ps else 0.0, nm))
+        want.sort()
+        # 半径：按弦长约束（垂直方向 0.72 压缩，故再放宽）
+        r_need = (120 / (2 * math.sin(math.pi / n)) * 1.10) if n > 1 else 0
+        r = max(r_prev + 112, r_need, 118)
+        ring_r[lv] = r
+        step = 360.0 / n
+        # 让整层旋转到最贴合期望角的位置
+        diffs = [w - i * step for i, (w, _) in enumerate(want)]
+        base = math.degrees(math.atan2(sum(math.sin(math.radians(d)) for d in diffs),
+                                       sum(math.cos(math.radians(d)) for d in diffs))) if diffs else 0.0
+        for i, (_, nm) in enumerate(want):
+            a = base + i * step
+            angles[nm] = a
+            pos[nm] = (r * math.cos(math.radians(a)), r * 0.68 * math.sin(math.radians(a)))
+        r_prev = r
 
-    # 孤立节点：底部水平一排
+    # 孤立人物：底部一行，互不重叠
     if isolated:
-        n = len(isolated)
-        gap = min(150, (W - 120) / max(n, 1))
-        start = cx - gap * (n - 1) / 2
-        for i, name in enumerate(isolated):
-            pos[name] = (start + gap * i, 470)
+        gap = 136
+        span = gap * (len(isolated) - 1)
+        for i, nm in enumerate(isolated):
+            pos[nm] = (-span / 2 + gap * i, r_prev * 0.68 + 118)
+
+    # 画布：横向铺满 900，纵向按“层数”给高度 —— 只放大坐标、不放大圆圈。
+    # 人少的书纵向矮一点、人多的书才需要更高，避免所有报告都被拉成一张大画布。
+    pad = 44
+    rmax = 36
+    half_w = max((abs(p[0]) for p in pos.values()), default=0.0) + rmax
+    half_h = max((abs(p[1]) for p in pos.values()), default=0.0) + rmax
+    TW = 900
+    layer_cnt = len(ring_r) + 1          # 含核心层
+    th_target = min(560, 340 + 96 * (layer_cnt - 1))
+    sx = max(1.0, min(2.6, (TW / 2 - pad) / half_w if half_w > 0 else 1.0))
+    sy = (th_target / 2 - pad) / half_h if half_h > 0 else sx
+    sy = max(0.78, min(sx, sy))
+    pos = {k: (x * sx, y * sy) for k, (x, y) in pos.items()}
+    w = max(420, half_w * sx * 2 + pad * 2)
+    h = max(300, half_h * sy * 2 + pad * 2)
+    dx, dy = w / 2, h / 2
 
     nodes = []
     for c in characters:
         x, y = pos[c["name"]]
-        sub = c.get("role", "")
-        nodes.append({"name": c["name"], "sub": sub, "x": x, "y": y,
-                      "core": c["name"] == core_name})
-    return nodes, edges
+        nodes.append({"name": c["name"], "x": x + dx, "y": y + dy,
+                      "core": c["name"] == core_name,
+                      "r": 36 if c["name"] == core_name else 26})
+    rings = [(lv, r * sx, r * 0.68 * sy) for lv, r in ring_r.items()]
+    return nodes, edges, (w, h), rings
 
 
 def render_rel_svg(characters, core_name=None):
+    """关系图 SVG：弓形连线（不穿过圆心）+ 关系文字标签 + 分层参考环，可拖拽缩放。"""
     if not characters:
         return ""
-    nodes, edges = layout_relations(characters, core_name)
-    parts = ['<svg class="rel-svg" viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg">']
+    import math
+    nodes, edges, (w, h), rings = layout_relations(characters, core_name)
+    core = next((n for n in nodes if n["core"]), None)
+    ccx, ccy = (core["x"], core["y"]) if core else (w / 2, h / 2)
+    by_node = {n["name"]: n for n in nodes}
+
+    parts = [f'<svg class="rel-svg" viewBox="0 0 {w:.0f} {h:.0f}" '
+             'xmlns="http://www.w3.org/2000/svg" role="img" aria-label="人物关系图">']
+
+    # 分层参考环（极淡，只用来暗示亲疏层次）
+    for lv, rx, ry in rings:
+        parts.append(f'<ellipse class="rel-ring" cx="{ccx:.0f}" cy="{ccy:.0f}" '
+                     f'rx="{rx:.0f}" ry="{ry:.0f}"/>')
+
     # 连线
+    cands = []
     for e in edges:
-        a = next(n for n in nodes if n["name"] == e["a"])
-        b = next(n for n in nodes if n["name"] == e["b"])
-        mx, my = (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2
-        parts.append(
-            f'<path class="rel-line {e["cls"]}" d="M{a["x"]:.0f} {a["y"]:.0f} Q{mx:.0f} {my:.0f} {b["x"]:.0f} {b["y"]:.0f}"/>')
-    # 节点
+        a, b = by_node[e["a"]], by_node[e["b"]]
+        ax, ay, bx, by = a["x"], a["y"], b["x"], b["y"]
+        dxp, dyp = bx - ax, by - ay
+        length = math.hypot(dxp, dyp)
+        if length < 2:
+            continue
+        ux, uy = dxp / length, dyp / length
+        # 端点收进到圆周外沿，避免线压住文字
+        ax, ay = ax + ux * (a["r"] + 3), ay + uy * (a["r"] + 3)
+        bx, by = bx - ux * (b["r"] + 3), by - uy * (b["r"] + 3)
+        # 垂直方向偏移，控制点朝远离核心的一侧弓，避免所有连线挤在中间
+        nx, ny = -uy, ux
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        outward = (mx - ccx) * nx + (my - ccy) * ny
+        sign = 1.0 if outward >= 0 else -1.0
+        k = min(78.0, max(30.0, length * 0.24))
+        qx, qy = mx + sign * k * nx, my + sign * k * ny
+        hub = a["core"] or b["core"]
+        cls = e["cls"] + (" rel-hub" if hub else "")
+        parts.append(f'<path class="{cls}" d="M{ax:.0f} {ay:.0f} '
+                     f'Q{qx:.0f} {qy:.0f} {bx:.0f} {by:.0f}"/>')
+        # 优先用备注里的短称谓（母子/父子/夫妻），比笼统的“亲属”更能说明关系
+        note = e["note"]
+        for seg in note.replace("；", "·").replace(";", "·").split("·"):
+            seg = seg.strip()
+            if seg:
+                note = seg
+                break
+        label = note if 0 < len(note) <= 5 else (e["type"] if len(e["type"]) <= 4 else "")
+        cands.append({"ax": ax, "ay": ay, "bx": bx, "by": by,
+                      "qx": qx, "qy": qy, "len": length,
+                      "text": label,
+                      "color": REL_COLOR.get(e["type"], "#9c8a72"),
+                      "hub": hub})
+
+    # 关系标签：优先核心相连的边，放置时做碰撞避让，放不下就省略（宁可少，不要糊）
+    placed = []
+
+    def hits(x0, y0, x1, y1):
+        for (a0, b0, a1, b1) in placed:
+            if x0 < a1 and x1 > a0 and y0 < b1 and y1 > b0:
+                return True
+        for n in nodes:
+            if n["x"] + n["r"] > x0 and n["x"] - n["r"] < x1 and \
+               n["y"] + n["r"] > y0 and n["y"] - n["r"] < y1:
+                return True
+        return False
+
+    for c in sorted(cands, key=lambda c: (0 if c["hub"] else 1, -c["len"])):
+        txt = c["text"]
+        if not txt or c["len"] < 96:
+            continue
+        # 标签压在弧线上；与核心相连的边把标签往外挪（t=0.62），中心附近不至于挤成一堆
+        t = 0.62 if c["hub"] else 0.5
+        k1, k2, k3 = (1 - t) ** 2, 2 * t * (1 - t), t ** 2
+        px = k1 * c["ax"] + k2 * c["qx"] + k3 * c["bx"]
+        py = k1 * c["ay"] + k2 * c["qy"] + k3 * c["by"]
+        tw = 11.5 * len(txt) + 12
+        th = 18
+        x0, y0, x1, y1 = px - tw / 2, py - th / 2, px + tw / 2, py + th / 2
+        if hits(x0 - 2, y0 - 2, x1 + 2, y1 + 2):
+            continue
+        placed.append((x0, y0, x1, y1))
+        parts.append(f'<rect class="rel-tag" x="{x0:.0f}" y="{y0:.0f}" width="{tw:.0f}" '
+                     f'height="{th}" rx="9" style="stroke:{c["color"]}"/>')
+        parts.append(f'<text class="rel-tag-txt" x="{px:.0f}" y="{py + 4:.0f}">{ESC(txt)}</text>')
+
+    # 人物节点
     for n in nodes:
-        r = 40 if n["core"] else 30
+        r = n["r"]
+        fs = 14 if len(n["name"]) <= 3 else (12 if len(n["name"]) == 4 else 10)
         cls = "rel-node core" if n["core"] else "rel-node"
         parts.append(f'<circle class="{cls}" cx="{n["x"]:.0f}" cy="{n["y"]:.0f}" r="{r}"/>')
-        parts.append(f'<text class="rel-label" x="{n["x"]:.0f}" y="{n["y"]-2:.0f}">{ESC(n["name"])}</text>')
-        if n["sub"]:
-            parts.append(f'<text class="rel-sub" x="{n["x"]:.0f}" y="{n["y"]+16:.0f}">{ESC(n["sub"][:10])}</text>')
+        parts.append(f'<text class="rel-label" style="font-size:{fs}px" '
+                     f'x="{n["x"]:.0f}" y="{n["y"] + fs * 0.36:.0f}">{ESC(n["name"])}</text>')
     parts.append("</svg>")
-    svg = "".join(parts)
-    # 可拖拽平移 + 滚轮/按钮缩放的容器
+
     return (
         '<div class="rel-stage" id="relStage">'
         '<div class="rel-controls">'
         '<button type="button" class="rel-btn" data-zoom="in" title="放大">＋</button>'
         '<button type="button" class="rel-btn" data-zoom="out" title="缩小">－</button>'
         '<button type="button" class="rel-btn" data-zoom="reset" title="复位">⟲</button>'
-        '<span class="rel-hint">拖动平移 · 滚轮缩放 · 点按钮缩放/复位</span>'
+        '<span class="rel-hint">拖动平移 · 滚轮缩放 · 点按钮缩放/复位；线上文字即两人关系</span>'
         '</div>'
         '<div class="rel-viewport">'
-        '<div class="rel-canvas">' + svg + '</div>'
+        f'<div class="rel-canvas" style="width:100%;max-width:{int(round(w))}px">' + "".join(parts) + '</div>'
         '</div></div>'
     )
-
-
 # ---------- 配图廊 ----------
 def render_gallery(images, heading="经典场景配图（先混个脸熟）", numbered=False):
     """images: [{src, title, caption}]。numbered=False 时自带卡片标题；
@@ -320,24 +426,37 @@ def kpi_block(data, heading="全书概览"):
 
 def render_fiction(data):
     h = []
-    h.append(kpi_block(data, "① 全书概览"))
-    # 30 秒速读紧接全书概览，让读者先抓总览
+    n = [0]  # 模块编号计数器，缺模块时不跳号、不重号
+
+    def no():
+        n[0] += 1
+        return circled(n[0])
+
+    # ① 全书概览（无 kpi 不占号）
+    if data.get("kpi"):
+        h.append(kpi_block(data, f"{no()} 全书概览"))
+    # ② 30 秒速读
     if data.get("thirty_sec_summary"):
-        h.append(section_card("⏱️", "② 30 秒速读",
+        h.append(section_card("⏱️", f"{no()} 30 秒速读",
                               f'<p class="lead">{ESC(data["thirty_sec_summary"])}</p>'))
-    h.append(section_card("📖", "③ 内容介绍",
-                          to_bullets(data.get("intro", ""))
-                          + f'<h3>💡 一句话故事</h3><p class="lead logline">{ESC(data.get("logline",""))}</p>'))
-    # 配图廊（纳入统一编号）
+    # ③ 内容介绍 + 一句话故事
+    if data.get("intro") or data.get("logline"):
+        h.append(section_card("📖", f"{no()} 内容介绍",
+                              to_bullets(data.get("intro", ""))
+                              + (f'<h3>💡 一句话故事</h3><p class="lead logline">{ESC(data.get("logline",""))}</p>'
+                                 if data.get("logline") else "")))
+    # 配图廊
     if data.get("gallery"):
-        h.append(section_card("🖼️", "④ 经典场景配图（先混个脸熟）",
+        h.append(section_card("🖼️", f"{no()} 经典场景配图（先混个脸熟）",
                               render_gallery(data["gallery"], numbered=True)))
-    # 大纲（每阶段配 emoji）
+    # 故事大纲（每阶段配 emoji）
     ol = "".join(
         f'<li><span class="act-em">{act_emoji(o.get("act",""))}</span>'
         f'<b>{ESC(o.get("act",""))}：</b>{ESC(o.get("summary",""))}</li>'
         for o in data.get("outline", []))
-    h.append(section_card("🎬", "⑤ 故事大纲", f'<ol class="outline">{ol}</ol>'))
+    if ol:
+        h.append(section_card("🎬", f"{no()} 故事大纲", f'<ol class="outline">{ol}</ol>'))
+
     # 人物卡（头像 emoji + 图标化字段）
     cards = []
     for idx, c in enumerate(data.get("characters", [])):
@@ -351,40 +470,67 @@ def render_fiction(data):
             f'<p><span class="fi">🪞 弱点</span>{ESC(c.get("flaw",""))}</p>'
             f'<p><span class="fi">🧭 命运</span>{ESC(c.get("arc",""))}</p>'
             f'<p class="muted">🔗 关系：{rel}</p></div>')
-    h.append(section_card("👥", "⑥ 主要人物卡片", '<div class="person-grid">'
-             + "".join(cards) + "</div>"))
-    if data.get("extra_people_note"):
-        h.append(f'<h3>👥 其他群像</h3><p class="muted">{ESC(data["extra_people_note"])}</p>')
-    h.append('<h3>🕸️ 人物关系图（自动分层）</h3><div class="rel-wrap">'
-             + render_rel_svg(data.get("characters", []), data.get("core_name"))
-             + '<div class="rel-legend"><span><i class="lg-line love"></i>爱情/真情</span>'
-               '<span><i class="lg-line marry"></i>婚姻/夫妻</span>'
-               '<span><i class="lg-line"></i>亲属/主仆/庇护</span></div></div></div>')
-    # 兴衰曲线 + 情节时间线（同属第⑦节）
+    if cards:
+        inner = '<div class="person-grid">' + "".join(cards) + "</div>"
+        if data.get("extra_people_note"):
+            inner += f'<h3>👥 其他群像</h3><p class="muted">{ESC(data["extra_people_note"])}</p>'
+        h.append(section_card("👥", f"{no()} 主要人物卡片", inner))
+
+        # 人物关系图单独成卡，紧跟人物卡片，避免夹在两卡之间破坏版心
+        rel_body = (render_rel_svg(data.get("characters", []), data.get("core_name"))
+                    + '<div class="rel-legend">'
+                      '<span><i class="lg-line love"></i>爱情/真情</span>'
+                      '<span><i class="lg-line marry"></i>婚姻/夫妻</span>'
+                      '<span><i class="lg-line"></i>亲属/主仆/庇护</span>'
+                      '<span class="rel-hint">同心圈：最内为核心，向外依次为至亲、外围；线上文字即两人关系</span>'
+                      '</div>')
+        h.append(section_card("🕸️", f"{no()} 人物关系图（自动分层）", rel_body))
+
+    # 兴衰曲线 + 情节时间线
     rf = data.get("rise_fall", [])
     tl = "".join(
-        f'<div class="tl-item"><div class="tl-time">🕰️ {ESC(t.get("when",""))}</div><div class="tl-text">{ESC(t.get("event",""))}</div></div>'
+        f'<div class="tl-item"><div class="tl-time">🕰️ {ESC(t.get("when",""))}</div>'
+        f'<div class="tl-text">{ESC(t.get("event",""))}</div></div>'
         for t in data.get("timeline", []))
     rf_rows = ""
     if rf:
-        rf_rows = "".join(
-            f'<div class="rf-row"><div class="rf-stage">{ESC(r.get("stage",""))}</div>'
-            f'<div class="rf-bar-wrap"><div class="rf-bar" style="width:{r.get("level",0)}%;background:{r.get("color","#b07a2a")}">{ESC(r.get("label",""))}</div></div>'
-            f'<div class="rf-note">{ESC(r.get("note",""))}</div></div>' for r in rf)
+        rf_parts = []
+        for r in rf:
+            try:
+                lvl = max(0.0, min(100.0, float(str(r.get("level", 0)).strip("% ")) or 0))
+            except (TypeError, ValueError):
+                lvl = 0.0
+            label = ESC(r.get("label", ""))
+            note = ESC(r.get("note", ""))
+            color = ESC(r.get("color", "#b07a2a"))
+            if lvl >= 28:
+                bar = (f'<div class="rf-bar" style="width:{lvl:.0f}%;background:{color}">{label}</div>')
+                row = (f'<div class="rf-row"><div class="rf-stage">{ESC(r.get("stage",""))}</div>'
+                       f'<div class="rf-bar-wrap">{bar}</div>'
+                       f'<div class="rf-note">{note}</div></div>')
+            else:
+                # 条太短时标签放到条外面，避免白字压在浅色背景上读不出
+                bar = f'<div class="rf-bar" style="width:{lvl:.0f}%;background:{color}"></div>'
+                row = (f'<div class="rf-row"><div class="rf-stage">{ESC(r.get("stage",""))}</div>'
+                       f'<div class="rf-bar-wrap">{bar}</div>'
+                       f'<span class="rf-out">{label}（{note}）</span></div>')
+            rf_parts.append(row)
+        rf_rows = "".join(rf_parts)
     timeline_block = f'<h3>🕰️ 情节时间线</h3><div class="timeline">{tl}</div>' if tl else ""
     if rf_rows or tl:
-        h.append(section_card("📈", "⑦ 情节时间线 · 兴衰曲线",
+        h.append(section_card("📈", f"{no()} 情节时间线 · 兴衰曲线",
                               (f'<div class="rise-fall">{rf_rows}</div>' if rf_rows else "")
                               + timeline_block))
     # 思维导图
-    h.append(section_card("🧠", "⑧ 全书结构思维导图（点击分支展开）",
-                          render_mindmap(data.get("title", ""), data.get("mindmap", []))))
+    if data.get("mindmap"):
+        h.append(section_card("🧠", f"{no()} 全书结构思维导图（点击分支展开）",
+                              render_mindmap(data.get("title", ""), data.get("mindmap", []))))
     # 金句
     qt = "".join(
         f'<tr><td>✨ {ESC(q.get("text",""))}</td><td>{ESC(q.get("chapter",""))}</td><td>{ESC(q.get("note",""))}</td></tr>'
         for q in data.get("quotes", []))
     if qt:
-        h.append(section_card("✨", "⑨ 金句摘录（带出处）",
+        h.append(section_card("✨", f"{no()} 金句摘录（带出处）",
                               '<table><tr><th>名句</th><th>出处</th><th>解读</th></tr>' + qt + "</table>"))
     return "".join(h)
 
@@ -528,12 +674,12 @@ def render_generic(data):
             f'<div class="tl-item"><div class="tl-time">🕰️ {ESC(_num(t,"year") or _num(t,"when"))}</div>'
             f'<div class="tl-text">{ESC(_num(t,"event"))}</div></div>'
             for t in data["timeline"])
-        h.append(card("时间线", f'<div class="timeline">{tl}</div>", "🕰️"))
+        h.append(card("时间线", f'<div class="timeline">{tl}</div>', "🕰️"))
 
     # 主旨思想
     if data.get("themes"):
         th = "".join(f'<span class="tag">🎯 {ESC(t)}</span>' for t in data["themes"])
-        h.append(card("主旨思想", f'<div class="pill-row">{th}</div>", "🎯"))
+        h.append(card("主旨思想", f'<div class="pill-row">{th}</div>', "🎯"))
 
     # 历史：史料价值
     if data.get("historical_value"):
@@ -580,18 +726,19 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid 
 .rel-wrap{position:relative;margin:10px 0}.rel-svg{width:100%;height:auto;display:block}
 .rel-node{fill:#fff;stroke:var(--accent);stroke-width:1.5}.rel-node.core{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
 .rel-label{font-size:14px;font-weight:700;fill:var(--ink);text-anchor:middle}.rel-sub{font-size:11.5px;fill:var(--sub);text-anchor:middle}
-.rel-line{stroke:#b9a487;stroke-width:1.6;fill:none}.rel-line.love{stroke:#c0504d;stroke-width:2.2;stroke-dasharray:6 4}.rel-marry{stroke:#6b7d99;stroke-width:2}
+.rel-line{stroke:#c3b198;stroke-width:1.4;fill:none;opacity:.45}.rel-line.rel-hub{opacity:.75;stroke-width:1.7}.rel-line.love{stroke:#c0504d;stroke-width:2;stroke-dasharray:6 4;opacity:.85}.rel-marry{stroke:#6b7d99;stroke-width:1.8;fill:none;opacity:.8}
+.rel-ring{fill:none;stroke:#cbbda6;stroke-width:1;stroke-dasharray:5 7;opacity:.35}.rel-tag{fill:#fff;fill-opacity:.96;stroke-width:1;stroke-opacity:.75}.rel-tag-txt{font-size:10.5px;fill:#7a6748;text-anchor:middle;font-weight:600;letter-spacing:.5px}
 .rel-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--sub)}.rel-legend span{display:inline-flex;align-items:center;gap:6px}
 .lg-line{display:inline-block;width:26px;height:0;border-top:2px solid #b9a487}.lg-line.love{border-top:2px dashed #c0504d}.lg-line.marry{border-top:2px solid #6b7d99}
 /* 关系图可拖拽缩放 */
-.rel-stage{margin:10px 0}
+.rel-stage{margin:12px 0 4px}
 .rel-controls{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .rel-btn{background:#fff;border:1px solid var(--line);border-radius:8px;width:34px;height:34px;font-size:17px;cursor:pointer;color:var(--accent);line-height:1}
 .rel-btn:hover{background:var(--accent-soft)}
 .rel-hint{font-size:12px;color:var(--sub)}
-.rel-viewport{overflow:hidden;cursor:grab;border:1px solid var(--line);border-radius:12px;background:#fbf9f4;touch-action:none}
+.rel-viewport{overflow:hidden;cursor:grab;border:1px solid var(--line);border-radius:14px;background:linear-gradient(#fdfbf6,#faf6ee);touch-action:none;display:flex;justify-content:center;position:relative;width:100%;box-sizing:border-box;padding:10px 0}
 .rel-viewport.dragging{cursor:grabbing}
-.rel-canvas{transform-origin:0 0;transition:transform .08s ease-out;width:960px;max-width:none}
+.rel-canvas{transform-origin:0 0;transition:transform .08s ease-out;width:100%;max-width:100%;will-change:transform}
 /* 配图廊 */
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin:12px 0}
 .fig{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
@@ -602,6 +749,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid 
 .rise-fall{margin:12px 0}.rf-row{display:flex;align-items:center;gap:12px;margin:10px 0}.rf-stage{flex:0 0 120px;font-size:13px;font-weight:700;color:var(--accent)}
 .rf-bar-wrap{flex:1;background:#f1ece2;border-radius:999px;height:26px;overflow:hidden}.rf-bar{height:100%;border-radius:999px;display:flex;align-items:center;padding-left:12px;color:#fff;font-size:12.5px;white-space:nowrap}
 .rf-note{flex:0 0 170px;font-size:12.5px;color:var(--sub)}
+.rf-out{flex:1 1 auto;min-width:0;font-size:12.5px;color:var(--ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mind{margin:10px 0}.mind-root{display:flex;justify-content:center;margin-bottom:8px}.mind-root>div{background:var(--accent);color:#fff;padding:10px 22px;border-radius:999px;font-weight:700;font-size:16px}
 .mind-branches{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:18px}.mind-branch{border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:12px;padding:14px;background:#fff}
 .mind-toggle{margin:0;cursor:pointer;font-size:15px;color:var(--accent);user-select:none}.caret{display:inline-block;transition:transform .2s;font-size:12px}.mind-branch.open .caret{transform:rotate(90deg)}
@@ -613,6 +761,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid 
 .pri{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;color:#fff}
 .pri-high{background:#c0504d}.pri-mid{background:#b07a2a}.pri-low{background:#6b7d99}
 .num-cell{font-weight:700;color:var(--accent);white-space:nowrap}
+@media (max-width:680px){
+.wrap{padding:20px 14px 56px}header h1{font-size:22px}.card{padding:16px}
+.person-grid{grid-template-columns:1fr}
+.rf-row{gap:8px}.rf-stage{flex:0 0 76px;font-size:12px}.rf-note{display:none}
+.rel-hint{display:none}.mind-branches{grid-template-columns:1fr}
+}
 """
 
 JS = """
@@ -634,6 +788,8 @@ document.querySelectorAll('.mind-toggle').forEach(function(t){
     var rect=viewport.getBoundingClientRect();
     cx = cx===undefined?rect.width/2:cx;
     cy = cy===undefined?rect.height/2:cy;
+    // 画布在容器内居中，先把光标位置换算成画布自身坐标，缩放才不会跑偏
+    cx -= canvas.offsetLeft; cy -= canvas.offsetTop;
     var ns=clampScale(scale*factor);
     var k=ns/scale;
     tx=cx-(cx-tx)*k; ty=cy-(cy-ty)*k; scale=ns; apply();
@@ -685,23 +841,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("json_path", nargs="?")
     ap.add_argument("-o", "--out")
-    ap.add_argument("--demo", choices=["honglou", "littleprince"])
+    ap.add_argument("--demo", choices=["honglou", "littleprince", "sapiens", "robotvac", "qinshihuang"])
     args = ap.parse_args()
 
-    if args.demo == "honglou":
-        import importlib.util
-        demo_path = os.path.join(os.path.dirname(__file__), "..", "examples", "honglou_result.py")
-        spec = importlib.util.spec_from_file_location("honglou_result", demo_path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        data = mod.DATA
-    elif args.demo == "littleprince":
-        demo_path = os.path.join(os.path.dirname(__file__), "..", "examples", "littleprince.json")
+    if args.demo:
+        demo_path = os.path.join(os.path.dirname(__file__), "..", "assets", "examples", f"{args.demo}.json")
         with open(demo_path, encoding="utf-8") as f:
             data = json.load(f)
     else:
         if not args.json_path:
-            raise SystemExit("请提供结果 JSON 路径，或用 --demo honglou")
+            raise SystemExit("请提供结果 JSON 路径，或用 --demo honglou|littleprince|sapiens|robotvac|qinshihuang")
         with open(args.json_path, encoding="utf-8") as f:
             data = json.load(f)
 
