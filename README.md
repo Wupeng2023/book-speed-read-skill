@@ -45,16 +45,15 @@ book-speed-read/
 │   ├── fiction.json          # 小说/故事
 │   ├── nonfiction.json       # 思想类/非虚构
 │   ├── business.json         # 商业报告/文章
-│   └── history.json          # 历史文献/史料
+│   └── history.json         # 历史文献/史料
 ├── scripts/
-│   ├── extract.py            # 文件/链接 → 纯文本与章节切块
+│   ├── extract.py           # 文件/链接 → 纯文本与章节切块
 │   ├── analyze.py            # 串联入口（取文本→模型→渲染）
 │   └── render_html.py        # 模型 JSON → 单文件可视化 HTML
 ├── references/style.md       # 零基础叙事口吻与避坑细则
-├── assets/icon.png           # 技能图标（512×512）
-└── examples/                # 已跑通的示例输出，作为格式参照
+└── examples/                 # 已跑通的示例输出，作为格式参照
     ├── honglou_result.py     # 《红楼梦》（小说）
-    ├── littleprince.json      # 《小王子》（小说）
+    ├── littleprince.json     # 《小王子》（小说）
     ├── sapiens.json          # 《人类简史》（非虚构）
     ├── robotvac.json         # 扫地机器人选购简报（商业）
     └── qinshihuang.json      # 《史记·秦始皇本纪》（历史）
@@ -119,6 +118,8 @@ python3 scripts/analyze.py book.pdf --genre fiction --model-cmd "./call_llm.sh" 
 
 ### 预览内置示例
 
+仓库内置了 5 份已跑通的示例数据，无需联网、无需 API Key，本地一条命令即可渲染出完整可视化报告（人物关系图、时间轴、思维导图、配图廊），双击生成的 HTML 即可查看：
+
 ```bash
 # 小说
 python3 scripts/analyze.py --demo honglou -o honglou.html
@@ -128,6 +129,8 @@ python3 scripts/analyze.py --demo sapiens -o sapiens.html
 python3 scripts/analyze.py --demo robotvac -o robotvac.html
 python3 scripts/analyze.py --demo qinshihuang -o qinshihuang.html
 ```
+
+> 推荐先跑 `--demo honglou`（《红楼梦》）：内置完整小说样例，能看到人物关系图、兴衰曲线、可折叠思维导图与经典场景配图的全部效果。
 
 ## 📦 支持格式与可选依赖
 
