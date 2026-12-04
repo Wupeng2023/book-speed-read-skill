@@ -1,0 +1,29 @@
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 运行产物（生成的报告、中间 JSON）
+*.html
+!examples/**/*.html
+result.json
+result_*.json
+report*.html
+
+# 密钥 / 环境变量（切勿提交）
+.env
+*.key
+*.secret
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
