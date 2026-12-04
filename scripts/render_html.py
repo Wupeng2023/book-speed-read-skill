@@ -775,7 +775,7 @@ document.querySelectorAll('.mind-toggle').forEach(function(t){
 });
 // 思维导图默认全部展开（渲染时已带 open），点击分支标题即可折叠/展开
 
-// ===== 关系图：拖拽平移 + 轮滚/按钮缩放 =====
+// ===== 关系图：拖拽平移 + 滚轮/按钮缩放 =====
 (function(){
   var stage=document.getElementById('relStage');
   if(!stage) return;
