@@ -1,71 +1,56 @@
 ---
-# ── 豆包 / Doubao（本地安装）字段 ──
 name: book-speed-read
-version: 1.0.0
-author: wupeng
-icon: assets/icon.png
-description: 任意输入一篇文字、一本书，或直接只给一个书名（粘贴文本、上传 PDF/EPUB/TXT/DOCX/MD 文件、网页链接、或仅输入书名），由 AI 分析后输出故事大纲、人物及其关系图、年份/情节时间线、主旨思想、内容介绍、金句，并渲染成含人物关系图、兴衰/时间轴图、全书结构思维导图、模块与人物内置图标卡片的速读报告，让零基础读者用很短时间读懂一本书或一篇长文。只给书名时无需抓全文，模型凭通识秒级直出报告（冷门书标注“基于通识，建议核对”）。当用户要求"速读""快速读懂""拆解这本书/这篇文章""做读书笔记""人物关系梳理""时间线梳理""全书思维导图""这本书讲了什么"时使用。
-
-# ── SkillHub（skillhub.cn / 腾讯）CLI 发布字段 ──
-slug: book-speed-read-wupeng
-displayName: 书籍速读 Book Speed Read
-summary: 任意文本/文件/链接/书名 → AI 拆解成带人物关系图、时间轴、思维导图的可视化速读报告；支持小说/非虚构/商业/历史四体裁，可自接任意 OpenAI 兼容 API，只给书名也能秒级直出。
-license: MIT
-
-# ── 龙蜥 SkillHub（ZIP / Gitee）字段 ──
-org_name: ""
-contributor_type: personal
+description: 任意输入一篇文字、一本书，或直接只给一个书名（粘贴文本、上传 PDF/EPUB/TXT/DOCX/MD、网页链接、或仅输入书名），产出故事大纲、人物及关系图、年份/情节点时间线、主旨、内容介绍、金句，并渲染成含人物关系图、兴衰/时间轴、可折叠思维导图、图标卡片的单文件 HTML 速读报告，让零基础读者快速读懂一本书或长文。只给书名时无需抓全文，凭通识秒级直出（冷门书标注"基于通识，建议核对"）。当用户要求"速读""快速读懂""拆解这本书/这篇文章""做读书笔记""人物关系梳理""时间线梳理""全书/全文思维导图""这本书讲了什么"时使用。
+metadata:
+  author: wupeng
+  version: 1.1.0
+  icon: assets/icon.png
 ---
 
 # Book Speed Read（书籍/长文速读）
 
-把任意一篇文字或一本书，在不读完原文的前提下，拆解成零基础读者能快速读懂的结构化报告，并配上人物关系图、时间轴、思维导图三类可视化。
+把一篇文字或一本书拆成零基础读者能快速读懂的结构化报告，并配人物关系图、时间轴/兴衰曲线、思维导图三类可视化。
 
 ## 适用与不适用
 
-- **适用**：小说/故事、思想类/非虚构、商业报告/文章、历史文献/史料；支持粘贴文本、本地文件（PDF/EPUB/TXT/DOCX/MD）、网页链接。
-- **不适用**：纯代码、无文本内容的图片、需要专业法律/医疗定论的材料（本 Skill 只做内容梳理，不提供专业结论）。
+- **适用**：小说/故事、思想类/非虚构、商业报告/文章、历史文献/史料；支持粘贴文本、本地文件（PDF/EPUB/TXT/DOCX/MD）、网页链接、只给书名。
+- **不适用**：纯代码、无文本内容的图片、需要专业法律/医疗定论的材料（只做内容梳理，不给专业结论）。
 
 ## 工作流程
 
-1. **获取文本**：先判断输入来源。
-   - **只给书名/文章名（最快路径，优先走这条）**：用户只输入书名、没贴文本也没给文件链接时，**不要先联网找全文**，直接进入第 2、3 步，模型凭已有通识按模板产出 JSON，秒级出报告；冷门/小众或自己不确定的书，在字段末尾标注"（基于通识，建议核对）"，不编造回目、数字、原文引文。
+1. **获取文本**
+   - **只给书名/文章名（最快路径，优先走这条）**：不要联网找全文，直接进第 2、3 步，凭通识按模板产出；冷门或自己不确定的书，在字段末尾标注"（基于通识，建议核对）"，不编造回目、数字、原文引文。
    - 粘贴文本：直接使用。
-   - 本地文件：运行 `scripts/extract.py` 解析（支持 PDF/EPUB/TXT/DOCX/MD），输出纯文本与章节切分。
-   - 网页链接：用 `scripts/extract.py --url <url>` 抓取正文；抓不到正文时，提示用户粘贴文本。
-   - 文本很长（长篇小说/厚书）：按章节或固定字数切块，分块分析后合并，避免一次性超出上下文。
-2. **判定体裁**：按 `templates/` 下四套模板之一分流；用户已指定体裁则遵从，否则按内容自动判断：
-   - `fiction` 虚构/小说 → `templates/fiction.json`
-   - `nonfiction` 非虚构/思想类 → `templates/nonfiction.json`
-   - `business` 商业报告/文章 → `templates/business.json`
-   - `history` 历史文献/史料 → `templates/history.json`
-3. **按模板让模型输出 JSON**：把切块文本（或书名直出模式下只给书名）连同对应模板的 Prompt 交给模型，严格按模板 schema 返回 JSON。书名直出时用 `--title "<书名>" --genre <体裁>` 让脚本自动拼通识模式 Prompt。
-4. **渲染报告**：用 `scripts/analyze.py` 串联（取文本→模型→渲染），或直接把模型 JSON 喂给 `scripts/render_html.py` 渲染成单文件 HTML（概览 KPI、内容介绍、大纲、人物卡+关系图、时间线+兴衰曲线、可折叠思维导图、金句、30 秒速读）。
-5. **交付**：把生成的 HTML 交给用户；同时在对话里给出 30 秒速读版和一句话故事。
+   - 本地文件：`scripts/extract.py` 解析，支持 PDF/EPUB/TXT/DOCX/MD。
+   - 网页链接：`scripts/extract.py --url <url>`；抓不到正文就提示用户粘贴文本。
+   - 长文本（超过 `--max-chars`，默认 6000 字）交给脚本自动分块，见下文「长文本」。
+2. **判定体裁**（用户已指定则遵从）：`fiction` / `nonfiction` / `business` / `history`，分别对应 `templates/` 下同名 JSON。
+3. **产出 JSON**：把文本（或只给书名时的书名）连同模板的 `system_prompt` + `schema` 交给模型，严格按 schema 返回 JSON；字段名逐字照抄模板，拼错会被渲染层静默丢弃。
+4. **校验**：渲染前会按模板检查字段，缺少/拼错会打印 `[校验]` 提示；需要卡死质量时加 `--strict`。
+5. **渲染**：`scripts/analyze.py` 一条命令串完（取文本→模型→校验→渲染），产出单文件 HTML。
+6. **交付**：HTML 发布成在线链接（环境有 html 发布能力时）或直接用 present_files 交给用户；同时给出 30 秒速读版和一句话故事。不要只回复文件路径。
 
-### 模型接入（三种方式，任选；本 Skill 不内置任何厂商密钥）
-- **方式 A｜宿主 Agent 直接产出（默认）**：Agent 自己读切好的文本，按对应模板的 `system_prompt` + `schema` 生成 `result.json`，再执行：
-  `python3 scripts/analyze.py --json result.json -o report.html`
-- **方式 B｜内置 OpenAI 兼容客户端（他人自接 API）**：用 `--base-url / --api-key / --model` 直连任意 OpenAI 兼容接口（DeepSeek、通义、智谱、OpenAI、Moonshot 等），密钥优先读环境变量，不要写进脚本：
-  ```bash
-  python3 scripts/analyze.py book.pdf --genre fiction \
-      --base-url https://api.deepseek.com --model deepseek-chat \
-      --api-key $DEEPSEEK_API_KEY -o report.html
-  ```
-  环境变量替代：`BOOK_BASE_URL` / `BOOK_API_KEY` / `BOOK_MODEL`。`--base-url` 可带或不带 `/v1`，脚本自动补全 `/chat/completions`。
-- **方式 C｜外接命令（高级自定义）**：用 `--model-cmd` 指定一个 stdin 收文本、stdout 出 JSON 的命令，可自行封装任意 SDK 或私有网关：
-  `python3 scripts/analyze.py book.pdf --genre fiction --model-cmd "./call_llm.sh" -o report.html`
-- 单独取文本：`python3 scripts/extract.py book.pdf` 或 `--url <url>`；单独渲染：`python3 scripts/render_html.py --json result.json -o report.html`；内置示例：`--demo honglou|littleprince|sapiens|robotvac|qinshihuang`（分别对应小说/小说/非虚构/商业/历史）。
+### 模型接入（三选一，本 Skill 不内置任何厂商密钥）
+
+- **方式 A｜宿主 Agent 直接产出（默认）**：Agent 自己读文本，按模板生成 `result.json`，再 `--json result.json --genre <体裁>` 渲染。长文本时脚本会把分块文件写到 `--chunks-dir`，逐块分析后合并。
+- **方式 B｜内置 OpenAI 兼容客户端**：`--base-url/--api-key/--model` 直连 DeepSeek、通义、智谱、OpenAI、Moonshot 等。密钥优先走环境变量 `BOOK_BASE_URL / BOOK_API_KEY / BOOK_MODEL`，不要写进脚本。接口不支持 `response_format` 时会自动去掉该参数重试一次。
+- **方式 C｜外接命令**：`--model-cmd` 指定 stdin 收文本、stdout 出 JSON 的命令，可封装任意 SDK 或私有网关。
+
+## 长文本（超过 --max-chars）
+
+- **有模型后端（B/C）**：自动 map-reduce——逐块提取事实（情节/人物/时间线/主题/金句/数据点），再汇总去重成一份完整报告；每块进度打到 stderr。
+- **方式 A（无后端）**：把分块写入 `--chunks-dir`（默认 `./chunks-<书名>`），Agent 逐块读、按模板合并成 `result.json`，再 `--json` 渲染。**不要**把整本书一次性塞进 prompt。
+- 单块过大或输出被截断时：调大 `--max-tokens`，或调小 `--max-chars`。
 
 ## 质量红线（必须遵守）
 
-- **只依据原文，不臆造**：有原文时，人物、事件、年份、数字、引文都必须能在原文找到依据；找不到就留空或标注"原文未提及"，禁止编造。
-- **书名直出例外**：仅给书名、无原文时，允许凭通识产出；对不确定的细节和冷门作品标注"（基于通识，建议核对）"，不要硬编具体回目、数字或原文引文。
-- **人物别名合并**：同一人物的不同称呼（字、号、绰号、称谓）合并为一条，relations 里写清关系类型。
-- **时间线按章节/时间顺序**，不打乱；年份不确定时标"约"或"存疑"。
-- **区分事实与观点**：非虚构/历史类要分清作者观点、原文事实、后世转述。
-- **面向零基础读者**：默认读者没读过，叙事口吻通俗，专有名词第一次出现时简短解释。
-- **标注剧透**：结局类信息在报告中明确提示"含结局剧透"。
+- **只依据原文，不臆造**：有原文时，人物、事件、年份、数字、引文都要能在原文找到；找不到就留空或标"原文未提及"。
+- **书名直出例外**：仅给书名、无原文时允许凭通识产出，不确定处标"（基于通识，建议核对）"，不硬编回目、数字、原文引文。
+- **人物别名合并**：字、号、绰号、称谓合并为一条，relations 写清关系类型。
+- **时间线按章节/时间顺序**，不打乱；年份不确定标"约"或"存疑"。
+- **区分事实与观点**：非虚构/历史类分清作者观点、原文事实、后世转述。
+- **面向零基础读者**：默认读者没读过，专有名词首次出现时简短解释。
+- **标注剧透**：结局类信息明确提示"含结局剧透"。
 
 ## 输出模块对照（按体裁）
 
@@ -81,23 +66,43 @@ contributor_type: personal
 
 ## 可视化要求
 
-- **内置图标（零外链、永不失效）**：每个大模块标题前配固定 emoji，人物卡带头像 emoji，大纲阶段、时间节点、观点/建议/风险、金句都配小图标；长段介绍按句号拆成短要点列表，避免大段密文。配图廊仅在模型能拿到可用图片 URL 时填充，没有就留空，不影响其余模块。
-- **人物关系图**：核心人物居中，亲属/情感/婚姻关系用不同线型区分（真爱虚线、婚姻实线、亲属灰线），附图例；节点多时分层布局，支持拖拽平移与滚轮/按钮缩放，避免连线交叉、圆圈重叠。
-- **时间轴/兴衰曲线**：小说类用"繁华/紧张程度"横向条形表现由盛转衰或情节张力；历史类按年份排列事件节点。
-- **思维导图**：中心书名向外放射主线、暗线/结构、人物群、主题、关键场景/概念等分支；已实现为可折叠可点击交互树（一级分支点击展开/收起，支持二级 children 嵌套，**默认全部展开**，点击分支标题即可折叠）。
+- **内置图标（零外链、永不失效）**：模块标题前配 emoji，人物卡带头像，大纲阶段、时间节点、观点/建议/风险、金句都配小图标；长段介绍按句号拆成短要点。配图廊只在有可用图片 URL 时填充，没有留空不影响其他模块。
+- **人物关系图**：独立成卡，紧跟人物卡片；画布横向铺满卡片，纵向高度按人物层数给（约每多一层 +96px，上限 560px），人少的书不会拖成一张大方图；图在画布内只放大坐标不放大圆圈，人少时间距拉开而不是把圈撑大；核心居中，每层半径按人数自动计算，同层按与上层连线的方向排序以减少交叉；淡淡的同心圈对应“核心—至亲—外围”层级；线上用白底小标签直接标出关系（优先用“母子/父子/夫妻/姨甥女”这类短称谓，与核心相连的边标签往外挪，标不下时省略而不是叠字）；真爱虚线、婚姻实线、亲属灰线并附图例；连线为弓形且收在圆周外，可拖拽缩放。
+- **时间轴/兴衰曲线**：小说用"繁华/张力"横向条形表现由盛转衰；历史按年份排节点。
+- **思维导图**：中心书名向外放射主线、暗线、人物群、主题、关键场景；一级分支可点击折叠，支持二级嵌套，默认全展开。
 
 ## 文件说明
 
-- `templates/*.json`：四体裁的输出 schema 与对应 Prompt，分析时直接取用。
+- `templates/*.json`：四体裁 schema 与 Prompt。
 - `scripts/extract.py`：文件/链接 → 纯文本与章节切块。
-- `scripts/analyze.py`：串联入口（取文本→模型→渲染），支持 `--json`（方式A）、`--title "<书名>"`（书名通识直出，不抓全文）、`--base-url/--api-key/--model`（方式B 内置 OpenAI 兼容）、`--model-cmd`（方式C）、`--demo`。
-- `scripts/render_html.py`：模型 JSON → 单文件可视化 HTML（内置 emoji 图标卡片、关系图自动分层可拖拽缩放、可折叠思维导图）。
+- `scripts/analyze.py`：串联入口（`--json` / `--title` / `--base-url` / `--model-cmd` / `--demo` / `--max-chars` / `--strict` / `--chunks-dir`）。
+- `scripts/render_html.py`：模型 JSON → 单文件 HTML（图标卡片、可拖拽缩放关系图、可折叠思维导图）。
 - `references/style.md`：零基础叙事口吻与避坑细则。
-- `examples/`：已跑通的示例输出（如《红楼梦》），作为格式参照。
+- `assets/examples/*.json`：五个体裁已跑通的示例（honglou / littleprince / sapiens / robotvac / qinshihuang），用 `--demo` 直接看效果。
+
+依赖（只装用到的，缺失时脚本会给出明确提示）：PDF 需 `pypdf`；EPUB 需 `ebooklib` + `beautifulsoup4`；DOCX 需 `python-docx`；网页抓取需 `requests` + `beautifulsoup4`；TXT/MD 与渲染无第三方依赖。
 
 ## 快速开始
 
-用户给一段文本或一本书后：只给书名时直接走通识直出（`--title "<书名>" --genre <体裁>`，无需抓全文，秒级）；有文本/文件/链接时走方式 A：`extract.py 取文本 → 判定体裁 → Agent 套模板出 result.json → analyze.py --json 渲染 → 交付 HTML + 对话内 30 秒速读`。需要接外部模型时用方式 B（`--base-url/--api-key/--model`）或方式 C（`--model-cmd`）。
+Windows（PowerShell，用 `python`）：
+```powershell
+python scripts\analyze.py book.pdf --genre fiction -o report.html
+python scripts\analyze.py long.txt --genre fiction --max-chars 6000 -o report.html
+python scripts\analyze.py --json result.json --genre fiction --strict -o report.html
+python scripts\analyze.py --title "活着" --genre fiction -o report.html
+python scripts\analyze.py --demo honglou -o demo.html
+$env:BOOK_BASE_URL="https://api.deepseek.com"; $env:BOOK_API_KEY="sk-xxx"; $env:BOOK_MODEL="deepseek-chat"
+python scripts\analyze.py book.pdf --genre fiction --max-tokens 4096 -o report.html
+```
+
+Linux/macOS（用 `python3`）：
+```bash
+python3 scripts/analyze.py book.pdf --genre fiction -o report.html
+BOOK_BASE_URL=https://api.deepseek.com BOOK_API_KEY=$DEEPSEEK_API_KEY BOOK_MODEL=deepseek-chat \
+  python3 scripts/analyze.py book.pdf --genre fiction --max-tokens 4096 -o report.html
+```
+
+`--model-cmd` 在 Windows 下路径含空格时要用一对双引号包住，例如 `--model-cmd 'python "C:\my tools\call_llm.py"'`。
 
 ## 作者
 
