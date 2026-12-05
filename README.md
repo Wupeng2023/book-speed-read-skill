@@ -5,11 +5,11 @@
 **任意文本 / 文件 / 链接 / 书名 → AI 拆解成带人物关系图、时间轴、思维导图的可视化速读报告**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.1-blue.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-green.svg)](#环境要求)
 [![Status](https://img.shields.io/badge/status-public%20release-success.svg)](#)
 
-作者：**wupeng** ｜ 版本：`1.1.0` ｜ 许可证：MIT
+作者：**wupeng** ｜ 版本：`1.1.1` ｜ 许可证：MIT
 
 </div>
 
@@ -29,8 +29,10 @@
   - **方式 A**：宿主 Agent 直接产出 JSON，`--json` 渲染；
   - **方式 B**：内置 OpenAI 兼容客户端，`--base-url / --api-key / --model`，可接 DeepSeek / 通义 / 智谱 / OpenAI / Moonshot 等；
   - **方式 C**：`--model-cmd` 外接任意命令封装私有网关。
-- **长文本自动分块**：超过 `--max-chars`（默认 6000 字）走 map-reduce，先逐块提事实再汇总去重；没有模型后端时把分块落盘，交给宿主 Agent 逐块分析。
-- **渲染前字段校验**：按模板比对字段名，缺字段、拼错字段（如 `charcter`）会给出 `[校验]` 提示，`--strict` 可卡死不放行。
+- **来源可辨识**：JSON 顶层 `source: general|text` 区分书名通识直出与原文分析；通识版报告带醒目 badge、来源说明和免责页脚，不会被误认为原文拆解。
+- **长文本自动分块**：超过 `--max-chars`（默认 6000 字）走 map-reduce，先逐块提事实再汇总去重；事实清单超限时分批无损预合并，不截断引文与数据点；没有模型后端时把分块落盘，交给宿主 Agent 逐块分析。
+- **渲染前字段校验**：按模板比对顶层与嵌套字段名，缺字段、拼错字段（如 `charcter`、`realations`）会给出 `[校验]` 提示，`--strict` 可卡死不放行。
+- **空文本兜底**：解析后有效文字少于 30 字直接报错并提示 OCR，避免扫描版 PDF 生成凭空报告。
 - **书名通识直出**：`--title "<书名>" --genre <体裁>`，无需抓全文，秒级出报告。
 - **零外链可视化**：内置 emoji 图标卡片、可拖拽缩放关系图、可折叠思维导图，单文件 HTML 离线可开。
 - **纯标准库渲染**：`render_html.py` 不依赖任何第三方包；解析文件/抓网页才按需装可选库。
@@ -53,15 +55,16 @@ book-speed-read/
 │   ├── analyze.py            # 串联入口（取文本→模型→校验→渲染）
 │   └── render_html.py        # 模型 JSON → 单文件可视化 HTML
 ├── references/style.md       # 零基础叙事口吻与避坑细则
-└── assets/
-    ├── icon.png              # Skill 图标
-    └── examples/             # 已跑通的示例输出，作为格式参照
-        ├── honglou.json      # 《红楼梦》（小说）
-        ├── littleprince.json # 《小王子》（小说）
-        ├── sapiens.json      # 《人类简史》（非虚构）
-        ├── robotvac.json     # 扫地机器人选购简报（商业）
-        └── qinshihuang.json  # 《史记·秦始皇本纪》（历史）
+├── icon.png                  # Skill 图标
+└── examples/                 # 已跑通的示例输出，作为格式参照
+    ├── honglou.json          # 《红楼梦》（小说）
+    ├── littleprince.json     # 《小王子》（小说）
+    ├── sapiens.json          # 《人类简史》（非虚构）
+    ├── robotvac.json         # 扫地机器人选购简报（商业）
+    └── qinshihuang.json      # 《史记·秦始皇本纪》（历史）
 ```
+
+> `--demo` 同时兼容 `assets/examples/` 与根目录 `examples/` 两种布局。
 
 ## 🚀 快速开始
 
@@ -152,7 +155,7 @@ python3 scripts/analyze.py --demo qinshihuang -o qinshihuang.html
 | 场景 | 处理方式 |
 |---|---|
 | 文本 ≤ `--max-chars`（默认 6000 字） | 一次性分析，和以前一样 |
-| 文本超阈值 + 有模型后端（B/C） | 自动 map-reduce：逐块提取情节/人物/时间线/主题/金句/数据点，再汇总去重成一份完整报告，进度打到 stderr |
+| 文本超阈值 + 有模型后端（B/C） | 自动 map-reduce：逐块提取情节/人物/时间线/主题/金句/数据点；事实清单超过 24000 字符时分批无损预合并，再汇总去重成一份完整报告，进度打到 stderr |
 | 文本超阈值 + 方式 A（无后端） | 分块写到 `--chunks-dir`（默认 `./chunks-<书名>`），Agent 逐块读、按模板合并成 `result.json`，再 `--json` 渲染 |
 | 不想分块 | 加 `--no-chunk`，整段直接送模型（注意上下文上限） |
 | 单块仍过大 / 输出被截断 | 调大 `--max-tokens`，或调小 `--max-chars` |
@@ -189,7 +192,19 @@ python3 scripts/analyze.py --json result.json --genre history --strict -o report
 
 ## 🚧 质量红线
 
-有原文时只依据原文、不臆造；书名直出允许通识但需标注"基于通识，建议核对"；人物别名合并；时间线按章节/年份顺序；年份存疑标"约/存疑"；区分事实与观点；结局信息标【剧透】；面向零基础读者。详见 `references/style.md`。
+有原文时只依据原文、不臆造；书名直出允许通识但需标注"基于通识，建议核对"并置 `source: "general"`，不得与原文分析混为一谈；人物别名合并；时间线按章节/年份顺序；年份存疑标"约/存疑"；区分事实与观点；结局信息标【剧透】；面向零基础读者。详见 `references/style.md`。
+
+## 🆕 1.1.1 更新了什么
+
+| 方向 | 变化 |
+|---|---|
+| 来源标识 | JSON 顶层新增 `source: general\|text`；通识版报告头部有醒目 badge + 来源说明框 + 对应免责页脚，原文模式文案不变；书名直出时 Agent 必须口头说明未读取原文 |
+| 校验 | 可选字段改为显式列表，`rise_fall` 不再被嵌套的"可选颜色"误判；递归检查嵌套拼错键（如 `realations`），不再静默丢字段 |
+| 长文本 | 删除 reduce 阶段的 60 字硬截断；超限事实清单先分批无损预合并，再汇总，引文与数据点完整保留 |
+| 容错 | 解析后有效文字少于 30 字直接报错并提示 OCR，不再对扫描版 PDF 生成凭空报告 |
+| 文档 | README 目录结构与实际仓库对齐（`icon.png` 与 `examples/` 在根目录） |
+
+完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 🆕 1.1.0 更新了什么
 

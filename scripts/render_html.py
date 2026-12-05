@@ -707,6 +707,8 @@ CSS = """
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
 .wrap{max-width:1100px;margin:0 auto;padding:32px 20px 80px}header h1{font-size:28px;margin:0 0 6px}header p{color:var(--sub);margin:0}
 .badge{display:inline-block;background:var(--accent-soft);color:var(--accent);padding:2px 10px;border-radius:999px;font-size:12px;margin-right:6px}
+.badge.warn{background:var(--accent-soft);color:var(--warn);border:1px solid var(--warn)}
+.notice{background:var(--accent-soft);border:1px solid var(--warn);border-radius:10px;padding:12px 16px;margin:16px 0;font-size:13.5px;color:var(--ink)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;margin:18px 0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
 .card h2{font-size:19px;margin:0 0 12px;border-left:4px solid var(--accent);padding-left:10px;display:flex;align-items:center;gap:8px}.card h3{font-size:15px;margin:16px 0 8px;color:var(--accent)}
 .ico{font-size:20px;line-height:1;flex:0 0 auto}
@@ -828,12 +830,25 @@ def build(data):
     data = _clean_data(data)
     body = render_fiction(data) if data.get("genre") == "fiction" else render_generic(data)
     title = ESC(data.get("title", "书籍速读报告"))
+    general = str(data.get("source", "")).strip().lower() in ("general", "general_knowledge", "title", "通识")
+    if general:
+        header_note = ('<span class="badge warn">⚠ 通识生成 · 非原文抽取</span>'
+                       'AI 速读报告 · 由 book-speed-read 生成，结论请对照原书核对。')
+        notice = ('<div class="notice"><b>来源说明：</b>本报告在未获取原文的情况下，'
+                  '依据模型已有通识生成，可能包含过时或不准确的信息；'
+                  '人物、情节、数字与引文请以原书为准。上传原文可重新生成精确版。</div>')
+        footer = ('book-speed-read · 作者 wupeng · 本报告基于模型通识生成，非原文抽取，请对照原书核对。')
+    else:
+        header_note = 'AI 速读报告 · 由 book-speed-read 生成，供快速了解内容，结论以原文为准。'
+        notice = ''
+        footer = 'book-speed-read · 作者 wupeng · 数据由模型依据原文抽取，如与原文有出入以原文为准。'
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0"><title>{title} · 速读报告</title>
 <style>{CSS}</style></head><body><div class="wrap">
-<header><h1>📚 {title}</h1><p>AI 速读报告 · 由 book-speed-read 生成，供快速了解内容，结论以原文为准。</p></header>
+<header><h1>📚 {title}</h1><p>{header_note}</p></header>
+{notice}
 {body}
-<p class="muted" style="text-align:center;margin-top:20px">book-speed-read · 作者 wupeng · 数据由模型依据原文抽取，如与原文有出入以原文为准。</p>
+<p class="muted" style="text-align:center;margin-top:20px">{footer}</p>
 </div><script>{JS}</script></body></html>"""
 
 

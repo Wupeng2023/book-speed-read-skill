@@ -15,6 +15,19 @@ extract.py — 把本地文件或网页链接解析为纯文本，并按章节/�
 """
 import argparse, json, re, sys, os
 
+MIN_TEXT_CHARS = 30
+
+
+def ensure_text(text, label="内容"):
+    """有效文字过少时直接报错，避免把空文本送进模型后凭空编造报告。"""
+    clean = re.sub(r"\s+", "", text or "")
+    if len(clean) < MIN_TEXT_CHARS:
+        raise SystemExit(
+            f"{label}仅提取到 {len(clean)} 个有效字符，可能是扫描版 PDF、图片型 EPUB/DOCX "
+            "或抓取失败的网页。请先做 OCR（如 ocrmypdf）或改用粘贴文本，"
+            "不要直接生成速读报告。")
+    return text
+
 
 # ---------- 本地文件读取 ----------
 def read_text(path):
@@ -222,6 +235,7 @@ def main():
     else:
         raise SystemExit("请提供文件路径或 --url，或直接粘贴文本给模型分析。")
 
+    text = ensure_text(text, "文件" if args.path else "网页")
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if args.chunks:
         out = {

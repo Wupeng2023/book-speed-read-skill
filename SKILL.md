@@ -1,10 +1,11 @@
 ---
 name: book-speed-read
+agent_created: true
 description: 任意输入一篇文字、一本书，或直接只给一个书名（粘贴文本、上传 PDF/EPUB/TXT/DOCX/MD、网页链接、或仅输入书名），产出故事大纲、人物及关系图、年份/情节点时间线、主旨、内容介绍、金句，并渲染成含人物关系图、兴衰/时间轴、可折叠思维导图、图标卡片的单文件 HTML 速读报告，让零基础读者快速读懂一本书或长文。只给书名时无需抓全文，凭通识秒级直出（冷门书标注"基于通识，建议核对"）。当用户要求"速读""快速读懂""拆解这本书/这篇文章""做读书笔记""人物关系梳理""时间线梳理""全书/全文思维导图""这本书讲了什么"时使用。
 metadata:
   author: wupeng
-  version: 1.1.0
-  icon: assets/icon.png
+  version: 1.1.1
+  icon: icon.png
 ---
 
 # Book Speed Read（书籍/长文速读）
@@ -25,10 +26,10 @@ metadata:
    - 网页链接：`scripts/extract.py --url <url>`；抓不到正文就提示用户粘贴文本。
    - 长文本（超过 `--max-chars`，默认 6000 字）交给脚本自动分块，见下文「长文本」。
 2. **判定体裁**（用户已指定则遵从）：`fiction` / `nonfiction` / `business` / `history`，分别对应 `templates/` 下同名 JSON。
-3. **产出 JSON**：把文本（或只给书名时的书名）连同模板的 `system_prompt` + `schema` 交给模型，严格按 schema 返回 JSON；字段名逐字照抄模板，拼错会被渲染层静默丢弃。
-4. **校验**：渲染前会按模板检查字段，缺少/拼错会打印 `[校验]` 提示；需要卡死质量时加 `--strict`。
+3. **产出 JSON**：把文本（或只给书名时的书名）连同模板的 `system_prompt` + `schema` 交给模型，严格按 schema 返回 JSON；字段名逐字照抄模板，拼错会被渲染层静默丢弃。JSON 顶层必须写入 `source` 字段：只给书名、凭通识产出时填 `"general"`，依据原文产出时填 `"text"`；渲染层据此显示来源标识与对应免责文案。
+4. **校验**：渲染前按模板检查字段（含嵌套字段，如 `relations` 拼错会报出），缺少/拼错打印 `[校验]` 提示；需要卡死质量时加 `--strict`。顶层可选字段仅 `extra_people_note`、`gallery`。
 5. **渲染**：`scripts/analyze.py` 一条命令串完（取文本→模型→校验→渲染），产出单文件 HTML。
-6. **交付**：HTML 发布成在线链接（环境有 html 发布能力时）或直接用 present_files 交给用户；同时给出 30 秒速读版和一句话故事。不要只回复文件路径。
+6. **交付**：HTML 发布成在线链接（环境有 html 发布能力时）或直接用 present_files 交给用户；同时给出 30 秒速读版和一句话故事。不要只回复文件路径。若本次为书名直出（`source="general"`），必须在回复中明确告知用户"这是基于通识生成的速读版，未读取原文，建议对照原书核对"，不得表述为对原文的拆解。
 
 ### 模型接入（三选一，本 Skill 不内置任何厂商密钥）
 
@@ -38,14 +39,14 @@ metadata:
 
 ## 长文本（超过 --max-chars）
 
-- **有模型后端（B/C）**：自动 map-reduce——逐块提取事实（情节/人物/时间线/主题/金句/数据点），再汇总去重成一份完整报告；每块进度打到 stderr。
+- **有模型后端（B/C）**：自动 map-reduce——逐块提取事实（情节/人物/时间线/主题/金句/数据点）；事实清单超过 24000 字符时先分批无损预合并（保留完整引文与数据点，不截断），再汇总去重成一份完整报告；每轮进度打到 stderr。
 - **方式 A（无后端）**：把分块写入 `--chunks-dir`（默认 `./chunks-<书名>`），Agent 逐块读、按模板合并成 `result.json`，再 `--json` 渲染。**不要**把整本书一次性塞进 prompt。
 - 单块过大或输出被截断时：调大 `--max-tokens`，或调小 `--max-chars`。
 
 ## 质量红线（必须遵守）
 
 - **只依据原文，不臆造**：有原文时，人物、事件、年份、数字、引文都要能在原文找到；找不到就留空或标"原文未提及"。
-- **书名直出例外**：仅给书名、无原文时允许凭通识产出，不确定处标"（基于通识，建议核对）"，不硬编回目、数字、原文引文。
+- **书名直出例外**：仅给书名、无原文时允许凭通识产出，不确定处标"（基于通识，建议核对）"，不硬编回目、数字、原文引文；同时置 `source: "general"`，不能与原文分析混为一谈。
 - **人物别名合并**：字、号、绰号、称谓合并为一条，relations 写清关系类型。
 - **时间线按章节/时间顺序**，不打乱；年份不确定标"约"或"存疑"。
 - **区分事实与观点**：非虚构/历史类分清作者观点、原文事实、后世转述。
@@ -78,9 +79,11 @@ metadata:
 - `scripts/analyze.py`：串联入口（`--json` / `--title` / `--base-url` / `--model-cmd` / `--demo` / `--max-chars` / `--strict` / `--chunks-dir`）。
 - `scripts/render_html.py`：模型 JSON → 单文件 HTML（图标卡片、可拖拽缩放关系图、可折叠思维导图）。
 - `references/style.md`：零基础叙事口吻与避坑细则。
-- `assets/examples/*.json`：五个体裁已跑通的示例（honglou / littleprince / sapiens / robotvac / qinshihuang），用 `--demo` 直接看效果。
+- `examples/*.json`：五个体裁已跑通的示例（honglou / littleprince / sapiens / robotvac / qinshihuang），用 `--demo` 直接看效果。
 
 依赖（只装用到的，缺失时脚本会给出明确提示）：PDF 需 `pypdf`；EPUB 需 `ebooklib` + `beautifulsoup4`；DOCX 需 `python-docx`；网页抓取需 `requests` + `beautifulsoup4`；TXT/MD 与渲染无第三方依赖。
+
+文本量兜底：文件/网页解析后若有效文字少于 30 字，脚本直接报错并提示先做 OCR 或改用粘贴文本，不会把空文本送进模型凭空生成报告（扫描版 PDF、纯图片 EPUB/DOCX 走这里）。
 
 ## 快速开始
 

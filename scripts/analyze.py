@@ -43,7 +43,7 @@ def _examples_dir():
 EXAMPLES = _examples_dir()
 DEMOS = ["honglou", "littleprince", "sapiens", "robotvac", "qinshihuang"]
 GENRES = ["fiction", "nonfiction", "business", "history"]
-HELPER_KEYS = {"title", "genre", "core_name", "kpi", "tags"}
+HELPER_KEYS = {"title", "genre", "core_name", "kpi", "tags", "source"}
 
 
 def load_template(genre):
@@ -62,10 +62,12 @@ def build_prompt(template, text, title=None):
                   "关于《" + title + "》的通识知识，严格按下面 schema 产出速读报告。"
                   "经典名著/畅销书可直接写；对自己不确定的细节、冷门或小众作品，"
                   "在对应字段末尾标注“（基于通识，建议核对）”，不要编造具体回目、数字或原文引文。"
+                  "请在 JSON 顶层加入字段 \"source\": \"general\"，用于标记本报告基于通识生成。"
                 + schema
                 + "\n\n书名：《" + title + "》")
     return (template["system_prompt"]
             + schema
+            + "\n\n请在 JSON 顶层加入字段 \"source\": \"text\"，用于标记本报告依据原文生成。"
             + "\n\n原文如下：\n" + text)
 
 
@@ -89,34 +91,51 @@ def build_map_prompt(template, chunk, idx, total, title):
             + chunk["text"])
 
 
-def build_reduce_prompt(template, partials, title, max_chars=24000):
+REDUCE_MAX_CHARS = 24000
+
+
+def _json_size(obj):
+    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+
+
+def build_merge_prompt(partials, title):
+    """预合并：把多份事实清单并成一份同结构清单，不截断、不概括、不新增。"""
+    merged = json.dumps(partials, ensure_ascii=False, separators=(",", ":"))
+    return (f"你在为《{title}》做速读报告，现在要把多份分块事实清单合并成一份完整的事实清单。"
+            "必须保留所有人物、事件、引文原文和数据点，不得截断或概括掉具体信息；"
+            "同一人物别名合并、同一事件去重，冲突处以更具体者为准；不得新增输入之外的事实。"
+            "输出紧凑 JSON（不要代码块、不要解释文字），结构与输入一致：\n"
+            + MAP_SCHEMA_HINT
+            + "\n\n待合并的事实清单：\n" + merged)
+
+
+def pack_partials(partials, limit=REDUCE_MAX_CHARS):
+    """按 JSON 体积分批，每批不超过 limit；单份超限时独占一批。"""
+    batches, cur, cur_size = [], [], 0
+    for p in partials:
+        size = _json_size(p)
+        if cur and cur_size + size > limit:
+            batches.append(cur)
+            cur, cur_size = [], 0
+        cur.append(p)
+        cur_size += size
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+def build_reduce_prompt(template, partials, title):
+    """最终汇总：输入已被控制在预算内，不再截断引文与数据点。"""
     schema = "\n\n输出 schema：\n" + json.dumps(template["schema"], ensure_ascii=False, indent=2)
     merged = json.dumps(partials, ensure_ascii=False, separators=(",", ":"))
-    if len(merged) > max_chars:
-        # 超长时压缩每条文本，保留覆盖面
-        slim = []
-        for p in partials:
-            slim.append({
-                "summary": str(p.get("summary", ""))[:80],
-                "outline": [str(x)[:60] for x in p.get("outline", [])][:8],
-                "characters": [{"name": c.get("name", ""), "role": str(c.get("role", ""))[:20],
-                                "note": str(c.get("note", ""))[:40]}
-                               for c in p.get("characters", [])][:10],
-                "timeline": [{"when": str(t.get("when", ""))[:20], "event": str(t.get("event", ""))[:60]}
-                             for t in p.get("timeline", [])][:10],
-                "themes": [str(x)[:40] for x in p.get("themes", [])][:6],
-                "quotes": [{"text": str(q.get("text", ""))[:60], "chapter": str(q.get("chapter", ""))[:20]}
-                           for q in p.get("quotes", [])][:6],
-                "data_points": [str(x)[:60] for x in p.get("data_points", [])][:8],
-            })
-        merged = json.dumps(slim, ensure_ascii=False, separators=(",", ":"))
     return (template["system_prompt"]
             + "\n\n【汇总阶段】下面是同一本书分块提取的多份事实清单，请把它们合并成一份完整速读报告："
               "去重同一人物/同一事件的不同称呼，按章节或时间先后排列，冲突处以更具体、更靠后的原文为准；"
               "只保留有依据的内容，不得因为汇总而新增原文之外的事实。严格按下面 schema 输出 JSON。"
             + schema
             + "\n\n分块提取结果：\n" + merged
-            + f"\n\n书名：《{title}》")
+            + f"\n\n书名：《{title}》"
+            + "\n请在 JSON 顶层加入字段 \"source\": \"text\"，用于标记本报告依据原文生成。")
 
 
 def extract_json(text):
@@ -228,21 +247,56 @@ def has_backend(args):
     return bool(args.model_cmd or (args.base_url and args.model))
 
 
+# 顶层可选字段必须显式列出：不能用 "可选" in str(schema[k]) 推断，
+# 否则嵌套描述里的"可选颜色"会让 rise_fall 这类核心字段被整体放过。
+OPTIONAL_FIELDS = {"extra_people_note", "gallery"}
+
+
+def _nested_shape(node):
+    """从模板的描述性 schema 取一层允许的键：dict 用自身，list[dict] 用首项。"""
+    if isinstance(node, dict):
+        return node
+    if isinstance(node, list) and node and isinstance(node[0], dict):
+        return node[0]
+    return None
+
+
+def _check_nested(value, shape_node, path, msgs):
+    """递归核对嵌套字段名，避免 relations 拼错后被渲染层静默丢弃。"""
+    shape = _nested_shape(shape_node)
+    if shape is None:
+        return
+    items = value if isinstance(value, list) else ([value] if isinstance(value, dict) else [])
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        loc = f"{path}[{i}]" if isinstance(value, list) else path
+        for k in item:
+            if k not in shape and k not in HELPER_KEYS:
+                msgs.append(f"[校验] {loc}.{k} 不是模板字段（疑似拼错，渲染时会忽略）")
+        for k, sub in shape.items():
+            if k in item:
+                _check_nested(item[k], sub, f"{loc}.{k}", msgs)
+        # 只查嵌套未知键（拼错会被渲染层静默丢弃）；嵌套缺失不查，
+        # 因为模板里 items/children 这类字段是互斥可选结构，查缺失会误报。
+
+
 def validate_data(data, template, strict=False):
-    """对照模板 schema 检查字段名：拼错的键会被渲染层静默忽略，这里提前暴露。"""
+    """对照模板 schema 检查字段名（含嵌套）：拼错的键会被渲染层静默忽略，这里提前暴露。"""
     if not template:
         print("[校验] 未提供 --genre，跳过字段校验。", file=sys.stderr)
         return []
     schema = template.get("schema", {})
-    known = set(schema)
     got = set(data)
-    missing = [k for k in known if k not in got and "可选" not in str(schema[k])]
-    unknown = [k for k in got if k not in known and k not in HELPER_KEYS]
+    missing = [k for k in schema if k not in got and k not in OPTIONAL_FIELDS]
+    unknown = [k for k in got if k not in schema and k not in HELPER_KEYS]
     msgs = []
     if missing:
         msgs.append(f"[校验] 缺少字段 {missing}（渲染时会整块隐藏）")
     if unknown:
         msgs.append(f"[校验] 多余/疑似拼错的字段 {unknown}（渲染时会忽略，请核对模板）")
+    for key in sorted(set(schema) & got):
+        _check_nested(data[key], schema[key], key, msgs)
     if msgs:
         for m in msgs:
             print(m, file=sys.stderr)
@@ -324,18 +378,28 @@ def main():
             raise SystemExit("请提供文件路径、--url、--title、--json 或 --demo")
         if not args.genre:
             raise SystemExit("请用 --genre 指定体裁（fiction/nonfiction/business/history）")
+        if not args.title:
+            text = ex.ensure_text(text, "网页" if args.url else "文件")
         template = load_template(args.genre)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
         chunks = [] if args.title or args.no_chunk else ex.split_chunks(text, args.max_chars)
         long_text = len(chunks) > 1
 
         if long_text and has_backend(args):
-            # map-reduce：逐块提取 → 汇总成报告
+            # map-reduce：逐块提取 → 预合并（无损）→ 汇总成报告
             partials = []
             for c in chunks:
                 print(f"[分块 {c['index'] + 1}/{len(chunks)}] {c.get('heading', '')}", file=sys.stderr)
                 partials.append(call_model(build_map_prompt(template, c, c["index"] + 1, len(chunks), title), args))
-            print(f"[汇总] 合并 {len(partials)} 块结果", file=sys.stderr)
+            rounds = 0
+            while len(partials) > 1 and sum(_json_size(p) for p in partials) > REDUCE_MAX_CHARS:
+                batches = pack_partials(partials)
+                if len(batches) == 1:
+                    break
+                rounds += 1
+                print(f"[预合并 第{rounds}轮] {len(partials)} 份 → {len(batches)} 批", file=sys.stderr)
+                partials = [call_model(build_merge_prompt(b, title), args) for b in batches]
+            print(f"[汇总] 合并 {len(partials)} 份事实清单", file=sys.stderr)
             data = call_model(build_reduce_prompt(template, partials, title), args)
         elif long_text and not has_backend(args):
             # 方式 A：把分块落盘，交宿主 Agent 逐块分析
